@@ -1,0 +1,24 @@
+# macOS
+.DS_Store
+
+# Workspace artifacts
+*.zip
+
+# Next.js
+webTools-Nextjs/node_modules/
+webTools-Nextjs/.next/
+webTools-Nextjs/out/
+webTools-Nextjs/.turbo/
+webTools-Nextjs/.vercel/
+webTools-Nextjs/.env
+webTools-Nextjs/.env.local
+webTools-Nextjs/.env*.local
+
+# Java / Maven
+webToolsApi/target/
+webToolsApi/.mvn/wrapper/maven-wrapper.jar
+
+# IDE/editor
+.vscode/
+.idea/
+*.iml

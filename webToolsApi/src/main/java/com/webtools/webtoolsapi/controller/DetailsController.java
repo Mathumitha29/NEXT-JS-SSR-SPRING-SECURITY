@@ -14,12 +14,13 @@ public class DetailsController {
 
     @GetMapping("/viewDetails")
     @PreAuthorize("hasRole('VIEWER')")
-    public SectionDetails getViewDetails() {
-        return new SectionDetails("View", List.of(
-                "Report A",
-                "Report B",
-                "Analytics Dashboard"
-        ));
+    public String getViewDetails() {
+        return "VIEWER API CALLED!";
+//        return new SectionDetails("View", List.of(
+//                "Report A",
+//                "Report B",
+//                "Analytics Dashboard"
+//        ));
     }
 
     @GetMapping("/adminDetails")

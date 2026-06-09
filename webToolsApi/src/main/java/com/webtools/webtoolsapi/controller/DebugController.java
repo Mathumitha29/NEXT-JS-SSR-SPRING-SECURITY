@@ -22,16 +22,13 @@ public class DebugController {
     @GetMapping("/claims")
     public Map<String, Object> getClaims(@AuthenticationPrincipal Jwt jwt) {
         Map<String, Object> debug = new LinkedHashMap<>();
-        debug.put("aud",      jwt.getAudience());
+        debug.put("userName", jwt.getClaimAsString("userName"));
+        debug.put("email",    jwt.getClaimAsString("email"));
+        debug.put("group",    jwt.getClaimAsString("group"));
         debug.put("iss",      jwt.getIssuer());
-        debug.put("sub",      jwt.getSubject());
-        debug.put("roles",    jwt.getClaimAsStringList("roles"));
-        debug.put("scp",      jwt.getClaimAsString("scp"));
-        debug.put("name",     jwt.getClaimAsString("name"));
-        debug.put("email",    jwt.getClaimAsString("preferred_username"));
-        debug.put("appid",    jwt.getClaimAsString("appid"));
+        debug.put("jti",      jwt.getId());
+        debug.put("iat",      jwt.getIssuedAt());
         debug.put("exp",      jwt.getExpiresAt());
-        debug.put("issuedAt", jwt.getIssuedAt());
         debug.put("expired",  jwt.getExpiresAt() != null && jwt.getExpiresAt().isBefore(Instant.now()));
         return debug;
     }

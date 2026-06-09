@@ -42,20 +42,16 @@ public class SecurityConfig {
     }
 
     /**
-     * Converts JWT `roles` claim (Azure App Role assignments) to Spring Security GrantedAuthorities.
+     * Converts JWT `group` claim to Spring Security GrantedAuthority.
      * e.g. "Admin" → ROLE_ADMIN, "Viewer" → ROLE_VIEWER
      */
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-            var roles = jwt.getClaimAsStringList("roles");
-            return switch (roles) {
-                case null -> List.of();
-                default -> roles.stream()
-                        .map(role -> (GrantedAuthority) new SimpleGrantedAuthority("ROLE_" + role.toUpperCase()))
-                        .toList();
-            };
+            String group = jwt.getClaimAsString("group");
+            if (group == null || group.isBlank()) return List.of();
+            return List.of((GrantedAuthority) new SimpleGrantedAuthority("ROLE_" + group.toUpperCase()));
         });
         return converter;
     }

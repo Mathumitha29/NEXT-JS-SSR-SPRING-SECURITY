@@ -9,63 +9,54 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.*;
 
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
 @Configuration
 public class JwtDecoderConfig {
 
-    @Value("${azure.ad.client-id}")
-    private String clientId;
+    @Value("${jwt.secret}")
+    private String secret;
 
-    @Value("${azure.ad.tenant-id}")
-    private String tenantId;
-
-    @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}")
-    private String jwkSetUri;
+    @Value("${jwt.issuer}")
+    private String expectedIssuer;
 
     /**
-     * Custom JwtDecoder with explicit issuer + audience validation.
-     *
-     * Issuer: Azure access tokens carry one of two issuers depending on the app
-     * manifest's accessTokenAcceptedVersion:
-     *   v1 (default null): https://sts.windows.net/{tenantId}/
-     *   v2:                https://login.microsoftonline.com/{tenantId}/v2.0
-     * We accept both to avoid a hard dependency on the Azure Portal manifest value.
-     *
-     * Audience: jwt.getAudience() is always List<String> regardless of whether the
-     * raw JWT carries a JSON string or array — safe for single-audience tokens.
+     * Custom JwtDecoder for HMAC-signed (HS256) tokens issued by the Next.js frontend.
+     * Validates signature, expiry, and issuer ("webtools-nextjs").
      */
     @Bean
     public JwtDecoder jwtDecoder() {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        SecretKey key = new SecretKeySpec(
+                secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
 
-        // Accept both v1 (sts.windows.net) and v2 (login.microsoftonline.com) issuers
-        // as long as they belong to the configured tenant.
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).build();
+
+        // Spring Security converts `iss` to URL by default — override to keep it as a plain String
+        // so non-URL issuers like "webtools-nextjs" are preserved correctly.
+        decoder.setClaimSetConverter(MappedJwtClaimSetConverter.withDefaults(
+                Map.of(JwtClaimNames.ISS, obj -> obj != null ? obj.toString() : null)
+        ));
+
+        OAuth2TokenValidatorResult success = OAuth2TokenValidatorResult.success();
+
+        // Validate issuer matches configured value
         OAuth2TokenValidator<Jwt> issuerValidator = jwt -> {
-            String iss = jwt.getIssuer() != null ? jwt.getIssuer().toString() : "";
-            boolean valid = iss.equals("https://login.microsoftonline.com/" + tenantId + "/v2.0")
-                         || iss.equals("https://sts.windows.net/" + tenantId + "/");
-            return valid
-                    ? OAuth2TokenValidatorResult.success()
+            Object issClaim = jwt.getClaim(JwtClaimNames.ISS);
+            String iss = issClaim != null ? issClaim.toString() : "";
+            return iss.equals(expectedIssuer)
+                    ? success
                     : OAuth2TokenValidatorResult.failure(new OAuth2Error(
                             "invalid_token",
-                            "Token issuer '" + iss + "' does not belong to tenant " + tenantId,
-                            null));
-        };
-
-        // Audience: accept api://{clientId} (v2 scope) or bare clientId (v1 tokens)
-        OAuth2TokenValidator<Jwt> audienceValidator = jwt -> {
-            var audiences = jwt.getAudience();
-            boolean valid = audiences.contains(clientId) || audiences.contains("api://" + clientId);
-            return valid
-                    ? OAuth2TokenValidatorResult.success()
-                    : OAuth2TokenValidatorResult.failure(new OAuth2Error(
-                            "invalid_token",
-                            "Token audience does not include api://" + clientId,
+                            "Token issuer '" + iss + "' does not match expected '" + expectedIssuer + "'",
                             null));
         };
 
         // JwtValidators.createDefault() applies exp + nbf timestamp checks
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                JwtValidators.createDefault(), issuerValidator, audienceValidator));
+                JwtValidators.createDefault(), issuerValidator));
         return decoder;
     }
 }

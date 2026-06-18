@@ -1,6 +1,33 @@
 import NextAuth from "next-auth";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
 import type { JWT } from "next-auth/jwt";
+import { SignJWT } from "jose";
+
+// ─── Custom JWT helpers ────────────────────────────────────────────────────
+
+function jwtSecret(): Uint8Array {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error("JWT_SECRET environment variable is not set");
+  return new TextEncoder().encode(secret);
+}
+
+async function mintCustomToken(claims: {
+  userName: string;
+  email: string;
+  group: string;
+}): Promise<string> {
+  return new SignJWT({
+    userName: claims.userName,
+    email:    claims.email,
+    group:    claims.group,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(process.env.JWT_ISSUER ?? "webtools-nextjs")
+    .setJti(crypto.randomUUID())
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(jwtSecret());
+}
 
 /** Refresh the Entra ID access token using the stored refresh token */
 async function refreshAccessToken(token: JWT): Promise<JWT> {
@@ -20,10 +47,17 @@ async function refreshAccessToken(token: JWT): Promise<JWT> {
     const refreshed = await response.json();
     if (!response.ok) throw refreshed;
 
+    // Re-mint custom token with the same user claims
+    const accessToken = await mintCustomToken({
+      userName: token.name  ?? "",
+      email:    token.email ?? "",
+      group:    (token.group as string) ?? "Viewer",
+    });
+
     return {
       ...token,
-      accessToken: refreshed.access_token,
-      accessTokenExpires: Date.now() + refreshed.expires_in * 1000,
+      accessToken,
+      accessTokenExpires: Date.now() + 3_600_000,
       refreshToken: refreshed.refresh_token ?? token.refreshToken,
       error: undefined,
     };
@@ -52,26 +86,33 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
-    jwt({ token, account, profile }) {
-      // Initial sign-in: persist tokens and expiry
-      if (account) {
+    async jwt({ token, account, profile }) {
+      // Initial sign-in: extract claims from Entra ID and mint a custom JWT
+      if (account && profile) {
         const profileRoles = (profile as Record<string, unknown>)?.roles;
         const roles: string[] = Array.isArray(profileRoles)
           ? (profileRoles as string[])
           : [];
 
+        const group = roles.includes("Admin")
+          ? "Admin"
+          : roles.includes("Viewer")
+            ? "Viewer"
+            : "Viewer";
+
+        const accessToken = await mintCustomToken({
+          userName: (profile.name  as string) ?? "",
+          email:    (profile.email as string) ?? "",
+          group,
+        });
+
         return {
           ...token,
-          accessToken: account.access_token,
-          accessTokenExpires: account.expires_at
-            ? account.expires_at * 1000
-            : Date.now() + 3600 * 1000,
+          accessToken,
+          accessTokenExpires: Date.now() + 3_600_000,
           refreshToken: account.refresh_token,
-          role: roles.includes("Admin")
-            ? "Admin"
-            : roles.includes("Viewer")
-              ? "Viewer"
-              : null,
+          role: group,
+          group,
         };
       }
 
@@ -80,13 +121,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return token;
       }
 
-      // Token expired — silently refresh
+      // Token expired — silently refresh Entra ID token and re-mint custom JWT
       return refreshAccessToken(token);
     },
     session({ session, token }) {
       session.accessToken = (token.accessToken ?? "") as string;
-      session.user.role = (token.role ?? null) as string | null;
-      session.error = (token.error ?? null) as string | null;
+      session.user.role   = (token.role         ?? null) as string | null;
+      session.error       = (token.error         ?? null) as string | null;
       return session;
     },
   },

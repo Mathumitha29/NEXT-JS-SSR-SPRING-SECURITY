@@ -27,6 +27,7 @@ export async function apiFetch<T>(path: string): Promise<T> {
   console.log("bearer token:", session.accessToken);
 
   console.log("API URL:", `${API_BASE_URL}${path}`, "Status:", response.status);
+  console.log("Response :", response);
 
   if (response.status === 401) {
     // WWW-Authenticate header tells us the exact JWT rejection reason (e.g. invalid_token, expired)
